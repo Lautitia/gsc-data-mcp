@@ -1,0 +1,96 @@
+{
+  "tools": {
+    "list_sites": [],
+    "search_analytics": [
+      "siteUrl",
+      "startDate",
+      "endDate",
+      "dimensions",
+      "type",
+      "aggregationType",
+      "rowLimit",
+      "pageFilter",
+      "queryFilter",
+      "countryFilter",
+      "deviceFilter",
+      "filterOperator",
+      "regexFilter"
+    ],
+    "enhanced_search_analytics": [
+      "siteUrl",
+      "startDate",
+      "endDate",
+      "dimensions",
+      "type",
+      "aggregationType",
+      "rowLimit",
+      "pageFilter",
+      "queryFilter",
+      "countryFilter",
+      "deviceFilter",
+      "filterOperator",
+      "regexFilter",
+      "enableQuickWins",
+      "quickWinsThresholds"
+    ],
+    "detect_quick_wins": [
+      "siteUrl",
+      "startDate",
+      "endDate",
+      "minImpressions",
+      "maxCtr",
+      "positionRangeMin",
+      "positionRangeMax",
+      "estimatedClickValue",
+      "conversionRate"
+    ],
+    "index_inspect": [
+      "siteUrl",
+      "inspectionUrl",
+      "languageCode"
+    ],
+    "list_sitemaps": [
+      "sitemapIndex",
+      "siteUrl"
+    ],
+    "get_sitemap": [
+      "feedpath",
+      "siteUrl"
+    ],
+    "submit_sitemap": [
+      "feedpath",
+      "siteUrl"
+    ]
+  },
+  "example": {
+    "input": {
+      "siteUrl": "https://example.com/blog/",
+      "startDate": "2026-12-01",
+      "endDate": "2026-12-07",
+      "dimensions": "query",
+      "type": "web"
+    },
+    "sent": {
+      "siteUrl": "https://example.com/blog/",
+      "requestBody": {
+        "startDate": "2026-12-01",
+        "endDate": "2026-12-07",
+        "dimensions": [
+          "query"
+        ],
+        "searchType": "web",
+        "rowLimit": 1000
+      }
+    },
+    "rows": [
+      {
+        "keys": [
+          "example"
+        ],
+        "clicks": 0,
+        "impressions": 4,
+        "ctr": 0
+      }
+    ]
+  }
+}

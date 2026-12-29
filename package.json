@@ -1,0 +1,29 @@
+{
+  "name": "gsc-data-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.3"
+  },
+  "bin": {
+    "gsc-data-mcp": "./bin/gsc-data-mcp.mjs"
+  },
+  "exports": {
+    "./client": "./src/client.mjs"
+  },
+  "scripts": {
+    "start": "node bin/gsc-data-mcp.mjs",
+    "test": "node --test test/*.test.mjs",
+    "baseline": "node evals/legacy.mjs",
+    "mutations": "node evals/mutations.mjs",
+    "test:seo": "node --test evals/seo.test.mjs",
+    "compare": "node evals/compare.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "gaxios": "7.3.1",
+    "google-auth-library": "10.9.1",
+    "zod": "4.6.7"
+  }
+}
