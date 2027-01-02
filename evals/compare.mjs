@@ -80,7 +80,8 @@ function validate({ siteUrl, feedpath, inspectionUrl, startDate, endDate }, insp
 async function fingerprint() {
   const hash = createHash('sha256');
   for (const file of ['package-lock.json', 'bin/gsc-data-mcp.mjs', 'src/tools.mjs', 'src/google.mjs',
-    'src/client.mjs', 'evals/compare.mjs', 'evals/inspection.mjs', 'evals/inspection-capture.mjs']) {
+    'src/client.mjs', 'src/diagnostics.mjs', 'evals/compare.mjs', 'evals/inspection.mjs',
+    'evals/inspection-capture.mjs']) {
     hash.update(await readFile(new URL('../' + file, import.meta.url))).update('\0');
   }
   return hash.digest('hex');

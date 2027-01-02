@@ -10,6 +10,23 @@ const meta = {
 };
 const args = { scope: 'generativeAi' };
 
+test('E10 client exposes only validated transport diagnostics, never upstream text', () => {
+  const failure = error => parseResult('list_sites', {}, { ...wrap({ error }), isError: true });
+  const base = { code: 'NETWORK_ERROR', message: 'private', url: 'https://private.invalid' };
+  assert.throws(() => failure({ ...base, attempts: 2, causeCode: 'ECONNRESET' }),
+    { code: 'NETWORK_ERROR', message: 'NETWORK_ERROR', attempts: 2, causeCode: 'ECONNRESET' });
+  for (const [causeCode, attempts] of [
+    [base.url, -1], ['Bearer TOKEN', 1.5], ['/private/key.json', 3], ['ECONNRESET\n', '2'],
+    ['A'.repeat(80), {}], ['PRIVATE_TOKEN'], [403], [{}], [],
+  ]) {
+    assert.throws(() => failure({ ...base, attempts, causeCode }), error => {
+      assert.deepEqual({ ...error }, { code: base.code });
+      assert.equal(error.message, base.code);
+      return true;
+    });
+  }
+});
+
 test('E03 reject unmarked data or inconsistent scope, offset, count and page hints', () => {
   const invalid = [{ rows: [] }, ...[
     { requestedScope: 'overall' }, { startRow: 1 }, { rowLimit: 10 },

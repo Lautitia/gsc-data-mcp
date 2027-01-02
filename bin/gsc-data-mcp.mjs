@@ -22,7 +22,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) =
     const { scope = 'overall', startRow = 0, rowLimit } = request.body;
     if (data.rows != null && (!Array.isArray(data.rows) || data.rows.length > rowLimit ||
         data.rows.some(row => !row || typeof row !== 'object' || Array.isArray(row)))) {
-      throw new GscError('INVALID_RESPONSE', 'Invalid Search Analytics rows.');
+      throw new GscError('INVALID_RESPONSE', 'Invalid Search Analytics rows.', { attempts: 1 });
     }
     if (!Object.hasOwn(args, 'scope') && !Object.hasOwn(args, 'startRow')) return output(data);
     const returnedRows = data.rows?.length ?? 0;
@@ -32,7 +32,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) =
   } catch (err) {
     if (err instanceof GscError) return output({ error: err.details }, true);
     if (err.code === 'INVALID_ARGUMENT' || err.code === 'UNKNOWN_TOOL') {
-      return output({ error: { code: err.code, message: err.message } }, true);
+      return output({ error: { code: err.code, message: err.message, attempts: 0 } }, true);
     }
     return output({ error: { code: 'INTERNAL_ERROR', message: 'Could not execute tool.' } }, true);
   }

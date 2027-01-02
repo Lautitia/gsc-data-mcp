@@ -9,6 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const domains = ['oauth2.googleapis.com', 'www.googleapis.com', 'searchconsole.googleapis.com'];
@@ -85,6 +86,7 @@ export async function startGoogle() {
         assert.equal(method, 'POST');
         assert.equal(path, '/token');
         auth.push({ host, method, path, scope: readScope(raw, publicKey) });
+        if (replies[0]?.disconnectAuth) return req.socket.destroy();
         res.end(JSON.stringify({ access_token: token, token_type: 'Bearer', expires_in: 3600 }));
         return;
       }
@@ -92,9 +94,14 @@ export async function startGoogle() {
       assert.equal(req.headers.authorization, 'Bearer ' + token);
       const reply = replies.shift();
       assert.ok(reply, 'Unexpected data request');
+      if (reply.delay) await delay(reply.delay);
       if (reply.disconnect) return req.socket.destroy();
       if (reply.hang) return;
       res.statusCode = reply.status ?? 200;
+      if (reply.truncate) {
+        res.setHeader('Content-Length', '100');
+        return res.write('{"partial":', () => req.socket.destroy());
+      }
       res.end(reply.raw ? reply.body : JSON.stringify(reply.body));
     }
 
@@ -121,6 +128,9 @@ export async function startGoogle() {
       if (!upstream) {
         violations.push('unexpected tunnel');
         return socket.destroy();
+      }
+      if (req.url === 'www.googleapis.com:443' && replies[0]?.tunnel) {
+        return replies.shift().tunnel === 'reset' ? socket.resetAndDestroy() : socket.end();
       }
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length) socket.unshift(head);

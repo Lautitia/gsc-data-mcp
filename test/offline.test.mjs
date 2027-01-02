@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { parseResult } from '../src/client.mjs';
 import { email, readonly, startGoogle, token } from './google.mjs';
 
 // Synthetic fixtures. API schemas:
@@ -50,7 +51,8 @@ function meta(requestedScope, returnedRows, startRow = 0, rowLimit = 1000, limit
 }
 
 function checkRedaction(text) {
-  for (const marker of [privateTerm, email, token, 'BEGIN PRIVATE KEY', 'offline-key-id-canary']) {
+  for (const marker of [privateTerm, email, token, 'BEGIN PRIVATE KEY', 'offline-key-id-canary',
+    'googleapis.com', '127.0.0.1', 'offline-credentials.json', 'gsc-offline-', 'https://']) {
     assert.ok(!text.includes(marker), 'Private data in diagnostics');
   }
 }
@@ -80,10 +82,10 @@ async function session(t, env = {}) {
   await client.connect(transport);
   const { tools } = await client.listTools();
 
-  async function call(name, args, expectedRequest, errorCode) {
+  async function call(name, args, expectedRequest, errorCode, count = expectedRequest ? 1 : 0) {
     const before = google.requests.length;
     const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 10000 });
-    assert.deepEqual(google.requests.slice(before), expectedRequest ? [expectedRequest] : [], name);
+    assert.deepEqual(google.requests.slice(before), Array(count).fill(expectedRequest), name);
     assert.equal(result.content.length, 1);
     assert.equal(result.content[0].type, 'text');
     const value = JSON.parse(result.content[0].text);
@@ -93,6 +95,12 @@ async function session(t, env = {}) {
       assert.deepEqual(Object.keys(value), ['error']);
       assert.equal(value.error.code, errorCode);
       assert.match(value.error.message, /\S/);
+      assert.throws(() => parseResult(name, args, result), error => {
+        assert.equal(error.code, errorCode);
+        assert.equal(error.attempts, value.error.attempts);
+        assert.equal(error.causeCode, value.error.causeCode);
+        return true;
+      });
       return value.error;
     }
     assert.ok(!result.isError, result.content[0].text.slice(0, 200));
@@ -339,4 +347,115 @@ test('E09 model-free client reads the three consumer routes and AI through the p
   assert.deepEqual(new Set(google.tunnels), new Set([
     'oauth2.googleapis.com:443', 'www.googleapis.com:443', 'searchconsole.googleapis.com:443',
   ]));
+});
+
+const sitesRequest = get('/webmasters/v3/sites');
+
+test('E10 list_sites retries one disconnect with the same token and unchanged result', async t => {
+  const { google, call } = await session(t);
+  const sites = { siteEntry: [{ siteUrl, permissionLevel: 'siteOwner' }] };
+  google.reply(null, { disconnect: true });
+  google.reply(sites);
+  assert.deepEqual(await call('list_sites', {}, sitesRequest, undefined, 2), sites);
+  assert.equal(google.auth.length, 1);
+});
+
+test('E10 list_sites stops at two disconnects and reports only safe diagnostics', async t => {
+  const { google, call } = await session(t);
+  google.reply(null, { disconnect: true });
+  google.reply(null, { disconnect: true });
+  assert.deepEqual(await call('list_sites', {}, sitesRequest, 'NETWORK_ERROR', 2), {
+    code: 'NETWORK_ERROR', message: 'Google request failed.', causeCode: 'ECONNRESET', attempts: 2,
+  });
+  assert.equal(google.auth.length, 1);
+});
+
+test('E10 all four budgeted tools stop at the first disconnect, including GETs', async t => {
+  const { google, call } = await session(t);
+  const feedpath = 'https://example.com/a.xml';
+  for (const [name, args, request] of [
+    [search, query, analytics({})],
+    ['list_sitemaps', { siteUrl }, get(sitePath + '/sitemaps')],
+    ['get_sitemap', { siteUrl, feedpath }, get(sitePath + '/sitemaps/https%3A%2F%2Fexample.com%2Fa.xml')],
+    ['index_inspect', { siteUrl, inspectionUrl: page }, inspection('en-US')],
+  ]) {
+    google.reply(null, { disconnect: true });
+    const error = await call(name, args, request, 'NETWORK_ERROR');
+    assert.equal(error.attempts, 1);
+    assert.equal(error.causeCode, 'ECONNRESET');
+  }
+});
+
+test('E10 list_sites never retries HTTP responses, including truncated bodies', async t => {
+  const { google, call } = await session(t);
+  for (const [status, reason, code] of [
+    [403, 'insufficientPermissions', 'PERMISSION_DENIED'],
+    [403, 'quotaExceeded', 'QUOTA_EXCEEDED'],
+    [429, 'rateLimitExceeded', 'RATE_LIMITED'],
+    [401, 'authError', 'AUTHENTICATION'],
+    [400, 'badRequest', 'UPSTREAM_ERROR'],
+    [503, 'backendError', 'UPSTREAM_ERROR'],
+  ]) {
+    google.reply({ error: { message: token, errors: [{ reason }] } }, { status });
+    const error = await call('list_sites', {}, sitesRequest, code);
+    assert.equal(error.status, status);
+    assert.equal(error.reason, reason);
+    assert.equal(error.attempts, 1);
+    if (status === 401) assert.equal(google.auth.length, 1);
+  }
+  google.reply('not JSON ' + token, { raw: true });
+  assert.equal((await call('list_sites', {}, sitesRequest, 'INVALID_RESPONSE')).attempts, 1);
+  for (const status of [200, 403]) {
+    google.reply(null, { status, truncate: true });
+    const error = await call('list_sites', {}, sitesRequest, 'NETWORK_ERROR');
+    assert.equal(error.attempts, 1);
+    assert.equal(error.status, status);
+  }
+  google.reply(null, { disconnect: true });
+  google.reply({ error: { message: token } }, { status: 429 });
+  assert.equal((await call('list_sites', {}, sitesRequest, 'RATE_LIMITED', 2)).attempts, 2);
+});
+
+test('E10 list_sites does not replay OAuth even on a connection reset', async t => {
+  const { google, call } = await session(t);
+  assert.equal((await call('list_sites', { retryDisconnect: true }, null, 'INVALID_ARGUMENT')).attempts, 0);
+  assert.deepEqual(google.tunnels, []);
+  google.reply(null, { disconnectAuth: true });
+  const error = await call('list_sites', {}, null, 'AUTHENTICATION');
+  assert.equal(google.auth.length, 1);
+  assert.equal(error.attempts, 0);
+  assert.equal(error.causeCode, 'ECONNRESET');
+});
+
+test('E10 CONNECT reset retries but an unclassified proxy close does not', async t => {
+  const { google, call } = await session(t);
+  google.reply(null, { tunnel: 'reset' });
+  google.reply({ siteEntry: [] });
+  assert.deepEqual(await call('list_sites', {}, sitesRequest), { siteEntry: [] });
+  google.reply(null, { tunnel: 'end' });
+  const error = await call('list_sites', {}, null, 'NETWORK_ERROR');
+  assert.equal(error.attempts, 1);
+  assert.equal(error.causeCode, undefined);
+  assert.deepEqual(google.tunnels, ['oauth2.googleapis.com:443', ...Array(3).fill('www.googleapis.com:443')]);
+});
+
+test('E10 a timeout is final and two list_sites attempts share one deadline', async t => {
+  const { google, call } = await session(t, { GSC_TIMEOUT_MS: '800' });
+  google.reply(null, { hang: true });
+  assert.equal((await call('list_sites', {}, sitesRequest, 'TIMEOUT')).attempts, 1);
+  // Each delay fits in 800 ms, but both cannot fit in the shared budget.
+  google.reply(null, { delay: 550, disconnect: true });
+  google.reply({ siteEntry: [] }, { delay: 550 });
+  assert.equal((await call('list_sites', {}, sitesRequest, 'TIMEOUT', 2)).attempts, 2);
+});
+
+test('E10 nested transport codes, cancellation and expired deadlines', async t => {
+  const google = await startGoogle();
+  t.after(google.close);
+  const app = fileURLToPath(new URL('./transport.mjs', import.meta.url));
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [app],
+    { env: google.env, timeout: 10000 });
+  checkRedaction(stdout + stderr);
+  assert.equal(google.auth.length, 1);
+  assert.deepEqual(google.requests, []);
 });

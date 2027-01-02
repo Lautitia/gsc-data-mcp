@@ -115,7 +115,7 @@ const registry = {
   list_sites: {
     description: 'List Search Console properties visible to the service account.',
     schema: z.strictObject({}),
-    request: () => ({ method: 'GET', url: sites }),
+    request: () => ({ method: 'GET', url: sites, retryDisconnect: true }),
   },
   search_analytics: {
     description: 'Read one page of Search Analytics. Explicit scope or startRow returns {data, meta}; otherwise raw JSON.',

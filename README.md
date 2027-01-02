@@ -20,7 +20,9 @@ npm run mutations
 
 ## 只读服务
 
-stdio 客户端以 `node /absolute/path/to/gsc-data-mcp/bin/gsc-data-mcp.mjs` 启动服务，不经过 shell 或 npm 启动提示。设置 `GOOGLE_APPLICATION_CREDENTIALS` 指向仓库外的 Service Account JSON；只申请 `webmasters.readonly`。支持 `HTTPS_PROXY`、`NO_PROXY`。数据请求超时 `GSC_TIMEOUT_MS` 默认 30000，范围 1 至 300000 毫秒。不会切换资源、换口径或自动重发数据请求。
+stdio 客户端以 `node /absolute/path/to/gsc-data-mcp/bin/gsc-data-mcp.mjs` 启动服务，不经过 shell 或 npm 启动提示。设置 `GOOGLE_APPLICATION_CREDENTIALS` 指向仓库外的 Service Account JSON；只申请 `webmasters.readonly`。支持 `HTTPS_PROXY`、`NO_PROXY`。数据请求总时限 `GSC_TIMEOUT_MS` 默认 30000，范围 1 至 300000 毫秒。
+
+仅 `list_sites` 在收到 HTTP 响应头前断线（`ECONNRESET`、`ECONNABORTED`、`EPIPE`）时可原样重试一次，两次共用总时限。取令牌失败、已收到响应（含正文中断）、超时或取消都不重试。其余四个工具每次调用最多发一次数据请求。不会切换资源或口径。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -29,7 +31,9 @@ stdio 客户端以 `node /absolute/path/to/gsc-data-mcp/bin/gsc-data-mcp.mjs` �
 | `list_sitemaps` / `get_sitemap` | 分别读取地图列表、单份详情，保留原始字段。 |
 | `index_inspect` | 读取指定资源下 URL 的索引检查记录，不代表实时抓取。 |
 
-旧搜索调用不传 `scope`、`startRow` 时，仍在 `content[0].text` 中返回 Google 响应体 JSON。显式传任一项返回 `{data, meta}`，其中 `data` 是原文，`meta` 记录口径、偏移、行数与是否达到本页上限。满页不保证有下一页，空表不代表零流量。工具失败返回 `isError: true` 和 `{error:{code,message,status?,reason?}}`。
+旧搜索调用不传 `scope`、`startRow` 时，仍在 `content[0].text` 中返回 Google 响应体 JSON。显式传任一项返回 `{data, meta}`，其中 `data` 是原文，`meta` 记录口径、偏移、行数与是否达到本页上限。满页不保证有下一页，空表不代表零流量。
+
+工具失败返回 `isError: true` 和 `{error:{code,message,status?,reason?,attempts?,causeCode?}}`。Node 客户端抛出的错误也可读取 `attempts` 和 `causeCode`。`attempts` 是已发起的数据请求次数（0 至 2，不含 OAuth，不代表 Google 已收到）；`causeCode` 仅在能识别安全的底层错误码时提供。成功响应不加这些字段。
 
 ### Node 客户端示例
 

@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { isCauseCode } from './diagnostics.mjs';
 
 const executable = fileURLToPath(new URL('../bin/gsc-data-mcp.mjs', import.meta.url));
 const allowedEnv = [
@@ -42,8 +43,11 @@ export function parseResult(name, args, result) {
   }
   if (!record(payload)) throw failure('INVALID_RESPONSE');
   if (result.isError) {
-    const code = payload.error?.code;
-    throw failure(typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : 'UPSTREAM_ERROR');
+    const { code, attempts, causeCode } = payload.error ?? {};
+    const error = failure(typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : 'UPSTREAM_ERROR');
+    if (Number.isInteger(attempts) && attempts >= 0 && attempts <= 2) error.attempts = attempts;
+    if (isCauseCode(causeCode)) error.causeCode = causeCode;
+    throw error;
   }
   if (Object.hasOwn(payload, 'error')) throw failure('INVALID_RESPONSE');
   if (name !== 'search_analytics') return payload;
