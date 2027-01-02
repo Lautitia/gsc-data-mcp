@@ -22,7 +22,9 @@ npm run mutations
 
 stdio 客户端以 `node /absolute/path/to/gsc-data-mcp/bin/gsc-data-mcp.mjs` 启动服务，不经过 shell 或 npm 启动提示。设置 `GOOGLE_APPLICATION_CREDENTIALS` 指向仓库外的 Service Account JSON；只申请 `webmasters.readonly`。支持 `HTTPS_PROXY`、`NO_PROXY`。数据请求总时限 `GSC_TIMEOUT_MS` 默认 30000，范围 1 至 300000 毫秒。
 
-仅 `list_sites` 在收到 HTTP 响应头前断线（`ECONNRESET`、`ECONNABORTED`、`EPIPE`）时可原样重试一次，两次共用总时限。取令牌失败、已收到响应（含正文中断）、超时或取消都不重试。其余四个工具每次调用最多发一次数据请求。不会切换资源或口径。
+OAuth 取令牌沿用 `google-auth-library` 和 `gaxios` 自带的有限重试，不计入数据请求次数 `attempts`。当前锁定版本遇到连续无响应的断线最多重试 2 次，遇到 HTTP `1xx`、`408`、`429` 或 `5xx` 最多重试 3 次，两类共用重试计数。`400 invalid_grant` 不重试。
+
+数据请求中，仅 `list_sites` 在收到 HTTP 响应头前断线（`ECONNRESET`、`ECONNABORTED`、`EPIPE`）时可原样重试一次，两次共用总时限。已收到响应（含正文中断）、超时或取消都不重试。其余四个工具每次调用最多发一次数据请求。不会切换资源或口径。
 
 | 工具 | 用途 |
 | --- | --- |

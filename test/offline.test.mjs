@@ -416,15 +416,44 @@ test('E10 list_sites never retries HTTP responses, including truncated bodies', 
   assert.equal((await call('list_sites', {}, sitesRequest, 'RATE_LIMITED', 2)).attempts, 2);
 });
 
-test('E10 list_sites does not replay OAuth even on a connection reset', async t => {
+test('E10 OAuth recovers from one reset before a single list_sites request', async t => {
   const { google, call } = await session(t);
   assert.equal((await call('list_sites', { retryDisconnect: true }, null, 'INVALID_ARGUMENT')).attempts, 0);
   assert.deepEqual(google.tunnels, []);
-  google.reply(null, { disconnectAuth: true });
+  google.failAuth({ disconnect: true });
+  google.reply({ siteEntry: [] });
+  assert.deepEqual(await call('list_sites', {}, sitesRequest), { siteEntry: [] });
+  assert.equal(google.auth.length, 2);
+});
+
+test('E10 OAuth stops after three resets without making a data request', async t => {
+  const { google, call } = await session(t);
+  for (let i = 0; i < 3; i++) google.failAuth({ disconnect: true });
+  const error = await call('list_sites', {}, null, 'AUTHENTICATION');
+  assert.equal(google.auth.length, 3);
+  assert.deepEqual(error, {
+    code: 'AUTHENTICATION', message: 'Check service account credentials and OAuth connectivity.',
+    attempts: 0, causeCode: 'ECONNRESET',
+  });
+});
+
+test('E10 OAuth retries eligible HTTP failures at most three times', async t => {
+  const { google, call } = await session(t);
+  for (const status of [408, 429, 503, 503]) {
+    google.failAuth({ status, body: { error: 'temporarily_unavailable', error_description: token } });
+  }
+  assert.equal((await call('list_sites', {}, null, 'AUTHENTICATION')).attempts, 0);
+  assert.equal(google.auth.length, 4);
+});
+
+test('E10 OAuth does not retry invalid_grant or expose the rejection', async t => {
+  const { google, call } = await session(t);
+  google.failAuth({ status: 400, body: { error: 'invalid_grant', error_description: email + token } });
   const error = await call('list_sites', {}, null, 'AUTHENTICATION');
   assert.equal(google.auth.length, 1);
-  assert.equal(error.attempts, 0);
-  assert.equal(error.causeCode, 'ECONNRESET');
+  assert.deepEqual(error, {
+    code: 'AUTHENTICATION', message: 'Check service account credentials and OAuth connectivity.', attempts: 0,
+  });
 });
 
 test('E10 CONNECT reset retries but an unclassified proxy close does not', async t => {

@@ -65,7 +65,8 @@ Google 的[接口定义](https://developers.google.com/webmaster-tools/v1/search
 - **新调用带标记。** 只要显式传入 `scope` 或 `startRow`，同一位置就固定返回 `{data, meta}`。其中 `data` 为完整响应体，`meta` 记录最终请求的 `requestedScope`（省略时为 `overall`）、`startRow`、`rowLimit` 及本页的 `returnedRows`、`limitReached`。标记由适配器生成，**不是 Google 对口径或完整性的保证**。调用方先检查工具声明，再核对标记；收到旧服务的裸数据或标记不符，不得认作 AI 结果。
 - **原文不动。** 不筛字段，不重算 CTR，不补日期、排名或零值。字段缺失、`null`、空数组和数值 0 各自保留。没有行只能说明本次请求未返回行，不能写成零曝光。`returnedRows` 只数本页实际行数；`limitReached` 仅表示该行数等于 `rowLimit`。
 - **错误与空表分开。** 参数错误、权限不足、配额限制、网络错误、上游异常分别返回可识别的错误。保留可用的 HTTP 状态和原因，提供数据请求次数和可识别的脱敏底层错误码。
-- **仅资源列表可重试。** 只有 `list_sites` 在收到响应头前遇到 `ECONNRESET`、`ECONNABORTED` 或 `EPIPE` 时，才可在同一数据请求时限内原样重试一次。认证、已收到 HTTP 响应、超时或取消均不重试。其余四个工具每次调用最多发一次数据请求，不改资源、口径、日期或筛选条件。
+- **认证与数据请求分开计数。** OAuth 取令牌沿用依赖库自带的有限重试，不另加重试，也不计入 `attempts`。取令牌最终失败时返回 `AUTHENTICATION`，数据请求次数为 0。
+- **数据请求仅资源列表可重试。** 只有 `list_sites` 在收到响应头前遇到 `ECONNRESET`、`ECONNABORTED` 或 `EPIPE` 时，才可在同一数据请求时限内原样重试一次。已收到 HTTP 响应、超时或取消均不重试。其余四个工具每次调用最多发一次数据请求，不改资源、口径、日期或筛选条件。
 
 ## 开发顺序
 

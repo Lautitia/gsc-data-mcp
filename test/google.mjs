@@ -64,6 +64,7 @@ export async function startGoogle() {
   const sockets = new Set();
   const proxy = http.createServer();
   const requests = [], auth = [], tunnels = [], replies = [], violations = [];
+  const authFailures = [];
 
   async function close() {
     for (const socket of sockets) socket.destroy();
@@ -86,7 +87,9 @@ export async function startGoogle() {
         assert.equal(method, 'POST');
         assert.equal(path, '/token');
         auth.push({ host, method, path, scope: readScope(raw, publicKey) });
-        if (replies[0]?.disconnectAuth) return req.socket.destroy();
+        const failure = authFailures.shift();
+        if (failure?.disconnect) return req.socket.destroy();
+        if (failure) return res.writeHead(failure.status).end(JSON.stringify(failure.body));
         res.end(JSON.stringify({ access_token: token, token_type: 'Bearer', expires_in: 3600 }));
         return;
       }
@@ -150,6 +153,7 @@ export async function startGoogle() {
         NODE_EXTRA_CA_CERTS: cert,
         NODE_OPTIONS: '--require=' + JSON.stringify(guard),
       },
+      failAuth(failure) { authFailures.push(failure); },
       reply(body, options = {}) { replies.push({ body, ...options }); },
       requests, auth, tunnels, close,
     };

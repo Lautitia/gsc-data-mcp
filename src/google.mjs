@@ -37,8 +37,7 @@ async function serviceAccount() {
   // Only accept local service account keys, not arbitrary external credential sources.
   return new JWT({
     email: config.client_email, key: config.private_key, scopes: [scope],
-    // The JWT token POST supplies its own retryConfig, even with retry: false.
-    transporter: new Gaxios({ timeout: 30000, redirect: 'error', retryConfig: { retry: 0 } }),
+    transporter: new Gaxios({ timeout: 30000, redirect: 'error' }),
   });
 }
 
